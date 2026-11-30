@@ -1,0 +1,37 @@
+*Flat-lay brand encoder: first results (Farfetch set, 72.8k items, 2.1k brands)*
+
+*Task:* open-set brand clustering + 1-to-5-shot brand matching on unseen brands. Supervision is brand identity only, no price.
+
+*Setup*
+• *Data:* `flatlay_by_type_20261115`, Farfetch product photos from two storefronts (Singapore 2023: 62.3k items, US 2026: 10.6k). One front flat-lay per item, garment fully in frame, 5 types (pants / jacket / dress / shirt / shorts). Each item comes as an original photo plus a copy with logos grayed out by SAM3 (144k images). Resized to the 576×768 spec. Brand names cleaned (casing unified, Kids lines merged into the parent): 2,875 → 2,140 brands.
+• *Split (by brand, seed 0):* no brand appears in more than one split. Val/test brands are drawn only from brands with ≥10 items, stratified by brand size; every brand with <10 items goes to train.
+```
+train   54,152 items   1,927 brands
+val      6,723 items      85 brands   (model/epoch selection)
+test    11,970 items     128 brands   (final numbers only)
+```
+• *Few-shot protocol:* per test brand, k = 1 or 5 support items; every other item of that brand is a query (11.3k queries; the query set is the same for every k). Each query is classified against all 128 brands at once. Accuracy is averaged per brand, so big brands don't dominate, and over 5 random support draws. Main metric: logo-removed images (style, not logo reading).
+• *Other metrics:* clustering = k-means with K=128 on test items, scored with NMI/ARI. Pair AUC = 20k same-brand vs 20k different-brand pairs, both drawn from the *same* garment type, so telling jackets from pants can't help. Also reported: standard 5-way / 20-way episodes (2,000 episodes).
+
+*Best model:* SigLIP2-SO400M (378px), last 12 of 27 blocks fine-tuned, 512-d head. Loss: ArcFace + SupCon on 16 brands × 4 items per batch. Logo/no-logo versions are sampled at random so it learns to ignore logos. Matching = cosine to the mean of k support images. Trained 2 epochs, ~75 min on one TITAN RTX.
+
+*Test results* (5-shot, per-brand accuracy over all 128 test brands at once, logos removed):
+```
+DINOv2-L, frozen              11.9
+FashionSigLIP, frozen         25.6   (fine-tuned 28.5)
+SigLIP2-SO400M, frozen        30.9
+SigLIP2, 4 blocks tuned       40.7
+SigLIP2, 12 blocks tuned      43.0   <- best
+```
+Best model (SigLIP2, 12 blocks tuned), other test metrics: 1-shot 24.9 | 5-shot with logos 49.0 | clustering NMI 49.9 / ARI 16.7 | pair AUC 84.4
+Best model on standard few-shot benchmarks: 5-way 5-shot 84.9 | 20-way 5-shot 66.7
+_Chance levels differ: 128-way accuracy 0.8%, pair AUC 50%, NMI ~12.5 (random clusters), ARI 0. NMI and AUC are not accuracies._
+
+*Tried, didn't help* (≤ +1.5): bigger frozen models (1.2B SigLIP2-giant, 1.9B PE-G, 512px input), ensembles, multi-crop TTA, label propagation, CSLS, type-aware prototypes, hard same-type batches.
+
+*Takeaways*
+• Text-trained encoders >> image-only DINO (+19 points): web captions teach brand style.
+• Brand fine-tuning is the main lever (+12). Scaling up the frozen model is not.
+• Without logos, errors are confusions within a niche (Moncler vs Canada Goose, Diesel vs 7FAM). Big, diverse brands score lowest (~19%).
+• Ceiling: even a classifier trained on half of each test brand reaches only 52% without logos. Data scaling: ~+2.5 points per doubling of training brands.
+• 60% on 128-way needs new signal, not more of the same: multi-view/zoom shots, several retailers, collection labels. That's the next corpus.
