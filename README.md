@@ -22,13 +22,12 @@ Ridge on log list price, scored on 18.7k items of 213 brands (MdSA, lower is bet
 
 Most of the gain comes from the brand-name text embedding, not from the fine-tuned photo embedding.
 
-**2. Brand matching** (`embed_query` / `embed_brand`): a **photo vector** (photo only) is scored against **brand vectors**
-(1–5 example photos + optional brand name) with a dot product (`analysis/single_vector.py`):
+**2. Brand matching: photo + brand name** (`embed_query` / `embed_brand`): each candidate brand is encoded from 1–5 example photos **plus its brand name**, and a new garment photo is matched to it with a dot product (`analysis/single_vector.py`):
 
 | test, 128 unseen brands, 128-way | 5-shot, logos removed | 5-shot, with logos | 1-shot | latency per photo |
 |---|---:|---:|---:|---:|
-| **photo vector vs. brand vector with name** | **48.4** | **58.1** | **33.0** | ~140 ms |
-| photo vector vs. brand vector without name | 44.0 | 50.5 | 24.5 | ~130 ms |
+| **photo + brand name** | **48.4** | **58.1** | **33.0** | ~140 ms |
+| photo only (no brand name) | 44.0 | 50.5 | 24.5 | ~130 ms |
 | fine-tuned encoder alone | 43.0 | 49.0 | 24.9 | 26 ms |
 
 Descriptions add nothing to matching once the brand name is in the brand vector (`analysis/item_vector.py`).
