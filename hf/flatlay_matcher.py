@@ -13,7 +13,7 @@ Scores (each z-scored over the candidate brands, per query) and weights (picked 
   fz  frozen SigLIP2 image prototype (photo-only mode, use_names=False)                         weight 0.25
 use_names=False gives the photo-only pipeline (44.1 no-logo); use it when brands are anonymous.
 
-Single-vector encoder API (names folded into the brand embedding; plain dot product, no fusion step):
+Brand matching, photo + brand name (the name is encoded together with the brand's photos; plain dot product):
     q = m.embed_query(images)                    # (N, 1664) = [ft ; 2 * frozen image]
     p = m.embed_brand(images, name="Jil Sander") # (1664,)   = [ft proto ; 2 * l2(0.25 * frozen proto + 0.75 * name text)]
     scores = q @ np.stack(brand_vectors).T       # test 5-shot 48.4 no-logo / 58.1 with logo (1-shot 33.0)

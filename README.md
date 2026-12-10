@@ -30,7 +30,7 @@ Most of the gain comes from the brand-name text embedding, not from the fine-tun
 | photo only (no brand name) | 44.0 | 50.5 | 24.5 | ~130 ms |
 | fine-tuned encoder alone | 43.0 | 49.0 | 24.9 | 26 ms |
 
-Descriptions add nothing to matching once the brand name is in the brand vector (`analysis/item_vector.py`).
+Descriptions add nothing to matching once the brand name is included (`analysis/item_vector.py`).
 The full ablation of the reviewer's proposed fixes (sub-centers, anti-overfitting, memory queue, text-anchored training, 3-fold brand CV) is in [`results/ablation_v3.md`](results/ablation_v3.md): none of them helped.
 
 ## Encoder results (test = 128 brands never seen in training, logos removed)
