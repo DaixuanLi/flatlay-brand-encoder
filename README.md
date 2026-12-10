@@ -4,7 +4,21 @@ Domain-specific image encoders for **flat-lay clothing**, trained with **structu
 
 Weights: **https://huggingface.co/radagon213/flatlay-brand-encoder**
 
-## Results (test = 128 brands never seen in training, logos removed)
+## Best pipeline (Dec 2026): 48.2 test 5-shot
+
+Same encoder weights, plus match-time scores from close-up crops and from the frozen SigLIP2 image and text towers (`hf/flatlay_matcher.py`).
+
+| test, 128 unseen brands | 1-shot | 5-shot, logos removed | 5-shot, with logos | latency per query |
+|---|---:|---:|---:|---:|
+| encoder alone | 24.9 | 43.0 | 49.0 | 26 ms |
+| photo-only pipeline (close-ups + frozen image) | 25.3 | 44.1 | 50.7 | 128 ms |
+| **full pipeline (+ brand-name and title text)** | **32.1** | **48.2** | **57.1** | **142 ms** |
+
+The text scores need the candidate brands' names, so use the photo-only pipeline for anonymous brands.
+The full ablation is in [`results/ablation_v3.md`](results/ablation_v3.md): sub-centers, anti-overfitting, a memory queue with same-type negatives, text-anchored training, 3-fold brand CV and the price stand-in.
+Sub-centers (+0.3 over 3 CV folds), anti-overfitting (−1.2) and the memory queue (−2 to −3.5) did not help.
+
+## Encoder results (test = 128 brands never seen in training, logos removed)
 
 | model | 1-shot | 5-shot | NMI | ARI | pair AUC | 5-shot w/ logos | img/s (TITAN RTX) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -34,7 +48,7 @@ All metrics are in `results/`.
 - Head: MLP to a 512-d embedding, L2-normalised.
 - Loss: ArcFace over train brands (m = 0.25, s = 30) plus SupCon (τ = 0.07). PK batches of 16 brands × 4 items, with brands sampled ∝ √size.
 - Logo invariance: each sample randomly uses the item's original or logo-removed photo.
-- The checkpoint is picked by val 5-shot accuracy on unseen brands (best at epoch 1 of 2; longer training overfits to the train brands).
+- The checkpoint is picked by val 5-shot accuracy on unseen brands (best at the last of 2 epochs).
 
 ## Reproduce
 
@@ -47,7 +61,7 @@ python scripts/embed.py siglip2_so val test && python scripts/evaluate.py $FLATL
 python scripts/train.py siglip2_ft12 siglip2_so --blocks 12 --epochs 2 --lr 2e-5                                   # best model
 python scripts/export_hf.py $FLATLAY_ROOT/runs/siglip2_ft12/best.pt siglip2_so out/siglip2-so400m-ft12
 ```
-`experiments/` contains the exact run queues used. `hf/flatlay_encoder.py` is the standalone inference loader.
+`experiments/` contains the exact run queues used. `hf/flatlay_encoder.py` is the standalone encoder loader, and `hf/flatlay_matcher.py` is the full few-shot pipeline. `analysis/` holds the ablation scripts (CV splits: `scripts/make_cv_splits.py`).
 
 ## Use the released weights
 
@@ -63,7 +77,7 @@ emb = model.embed([PIL.Image.open("garment.jpg")])   # (N, 512)
 ## Findings
 - Text-supervised encoders beat image-only DINO by about 19 points: web captions carry brand style.
 - Brand fine-tuning is the main lever (+12). Scaling the frozen model is not (+3 at 3–10x the cost).
-- Without logos, errors are confusions within a niche (luxury puffers, premium denim). Brands with 150+ items score only about 19%.
+- Without logos, errors are confusions within a niche (luxury puffers, premium denim). Brands with 150+ items score 34% (48% for brands with 10–19 items); the full pipeline lifts them to 41%.
 - Ceiling: a linear probe trained on half of each test brand reaches only 52% without logos. Data scaling gives about +2.5 points per doubling of brands. Further gains need new signal (multi-view/zoom shots, multiple retailers, collection labels).
 
 Code: MIT. Weights: research-only (see the HF repo).
