@@ -4,19 +4,35 @@ Domain-specific image encoders for **flat-lay clothing**, trained with **structu
 
 Weights: **https://huggingface.co/radagon213/flatlay-brand-encoder**
 
-## Best pipeline (Dec 2026): 48.2 test 5-shot
+## Newest (Dec 2026): item encoder and brand matching, `hf/flatlay_matcher.py`
 
-Same encoder weights, plus match-time scores from close-up crops and from the frozen SigLIP2 image and text towers (`hf/flatlay_matcher.py`).
+Usage, step by step, is on the model card: https://huggingface.co/radagon213/flatlay-brand-encoder
 
-| test, 128 unseen brands | 1-shot | 5-shot, logos removed | 5-shot, with logos | latency per query |
+**1. Item encoder for price models** (`embed_item`): one 3968-d vector per item from its **photo + brand name + description**
+(`[fine-tuned photo 512 | frozen SigLIP2 photo 1152 | brand-name text 1152 | description text 1152]`; a missing name or description is a zero block).
+Ridge on log list price, scored on 18.7k items of 213 brands (MdSA, lower is better; `analysis/item_price.py`):
+
+| item vector | unseen brands | known brands, new products |
+|---|---:|---:|
+| photo only (frozen SigLIP2) | 47.5% | 39.0% |
+| + fine-tuned photo | 47.0% | 38.7% |
+| + description | 46.1% | 38.2% |
+| + brand name | **36.8%** | **22.3%** |
+| photo + brand name + description | 36.8% | 22.4% |
+
+Most of the gain comes from the brand-name text embedding, not from the fine-tuned photo embedding.
+
+**2. Brand matching** (`embed_query` / `embed_brand`): a **photo vector** (photo only) is scored against **brand vectors**
+(1–5 example photos + optional brand name) with a dot product (`analysis/single_vector.py`):
+
+| test, 128 unseen brands, 128-way | 5-shot, logos removed | 5-shot, with logos | 1-shot | latency per photo |
 |---|---:|---:|---:|---:|
-| encoder alone | 24.9 | 43.0 | 49.0 | 26 ms |
-| photo-only pipeline (close-ups + frozen image) | 25.3 | 44.1 | 50.7 | 128 ms |
-| **full pipeline (+ brand-name and title text)** | **32.1** | **48.2** | **57.1** | **142 ms** |
+| **photo vector vs. brand vector with name** | **48.4** | **58.1** | **33.0** | ~140 ms |
+| photo vector vs. brand vector without name | 44.0 | 50.5 | 24.5 | ~130 ms |
+| fine-tuned encoder alone | 43.0 | 49.0 | 24.9 | 26 ms |
 
-The text scores need the candidate brands' names, so use the photo-only pipeline for anonymous brands.
-The full ablation is in [`results/ablation_v3.md`](results/ablation_v3.md): sub-centers, anti-overfitting, a memory queue with same-type negatives, text-anchored training, 3-fold brand CV and the price stand-in.
-Sub-centers (+0.3 over 3 CV folds), anti-overfitting (−1.2) and the memory queue (−2 to −3.5) did not help.
+Descriptions add nothing to matching once the brand name is in the brand vector (`analysis/item_vector.py`).
+The full ablation of the reviewer's proposed fixes (sub-centers, anti-overfitting, memory queue, text-anchored training, 3-fold brand CV) is in [`results/ablation_v3.md`](results/ablation_v3.md): none of them helped.
 
 ## Encoder results (test = 128 brands never seen in training, logos removed)
 

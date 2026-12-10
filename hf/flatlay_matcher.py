@@ -12,6 +12,13 @@ Scores (each z-scored over the candidate brands, per query) and weights (picked 
   tt  query title vs the brand's support titles, brand words stripped (SigLIP2 text tower)      weight 0.25
   fz  frozen SigLIP2 image prototype (photo-only mode, use_names=False)                         weight 0.25
 use_names=False gives the photo-only pipeline (44.1 no-logo); use it when brands are anonymous.
+
+Single-vector encoder API (names folded into the brand embedding; plain dot product, no fusion step):
+    q = m.embed_query(images)                    # (N, 1664) = [ft ; 2 * frozen image]
+    p = m.embed_brand(images, name="Jil Sander") # (1664,)   = [ft proto ; 2 * l2(0.25 * frozen proto + 0.75 * name text)]
+    scores = q @ np.stack(brand_vectors).T       # test 5-shot 48.4 no-logo / 58.1 with logo (1-shot 33.0)
+    embed_brand(images) without a name           # photo-only: [ft proto ; 0.5 * frozen proto] -> 44.0 / 50.5
+Vectors are stored, indexed and compared like any embedding (e.g. in a vector DB with inner-product search).
 """
 import os, re, importlib.util
 import numpy as np, torch, torch.nn.functional as F
@@ -22,6 +29,7 @@ TEMPL = ['a photo of a garment by {}.', 'clothing from {}.', 'a {} product photo
 W_NAMES = dict(ft=1.0, nm=0.5, tt=0.25)
 W_PHOTO = dict(ft=1.0, fz=0.25)
 CLOSE_W = 0.25
+SV_A, SV_B, SV_A_PHOTO = 2.0, 0.75, 1.0   # single-vector weights, picked on val
 
 def tight_crop(im, thr=18, margin=0.03):
     """Crop to the garment: pixels that differ from the median border colour."""
@@ -114,3 +122,32 @@ class BrandMatcher:
         if return_scores: return tot
         order = np.argsort(-tot, 1)[:, :topk]
         return [[(self.brands[j], float(tot[i, j])) for j in row] for i, row in enumerate(order)]
+
+    # ---------- single-vector encoder API ----------
+    def embed_query(self, images):
+        """One vector per garment photo: [fine-tuned (512) ; SV_A * frozen SigLIP2 image (1152)]."""
+        return np.concatenate([self.embed_ft(images), SV_A * self.embed_frozen(images)], 1).astype(np.float32)
+
+    def embed_brand(self, images, name=None):
+        """One vector per brand from its 1-5 support photos and (optionally) its name. Score = embed_query(x) @ this."""
+        ft = _l2(self.embed_ft(images).mean(0)); fz = _l2(self.embed_frozen(images).mean(0))
+        if name:
+            nm = _l2(self.embed_text([t.format(name) for t in TEMPL]).mean(0))
+            return np.concatenate([ft, SV_A * _l2((1 - SV_B) * fz + SV_B * nm)]).astype(np.float32)
+        return np.concatenate([ft, (SV_A_PHOTO ** 2 / SV_A) * fz]).astype(np.float32)
+
+    # ---------- item encoder (for price models and other downstream predictors) ----------
+    def embed_item(self, images, brands=None, descriptions=None):
+        """One vector per item from its photo + brand name (optional) + description (optional), for price models.
+        Blocks, each L2-normalised; a missing name or description is a zero block:
+          [fine-tuned photo (512) | frozen SigLIP2 photo (1152) | brand-name text (1152) | description text (1152)] -> 3968-d
+        Use it as input features to a regressor (e.g. ridge / boosted trees on log price); it is not a matching vector."""
+        n = len(images); brands = list(brands) if brands is not None else [None] * n
+        descriptions = list(descriptions) if descriptions is not None else [None] * n
+        ft, fz = self.enc.embed(images).numpy(), self.embed_frozen(images)   # single full view, as evaluated
+        d = fz.shape[1]; nm = np.zeros((n, d), np.float32); ds = np.zeros((n, d), np.float32)
+        for i, b in enumerate(brands):
+            if b: nm[i] = _l2(self.embed_text([t.format(b) for t in TEMPL]).mean(0))
+        idx = [i for i, t in enumerate(descriptions) if t]
+        if idx: ds[idx] = self.embed_text([strip_brand(descriptions[i], brands[i] or '') for i in idx])
+        return np.concatenate([ft, fz, nm, ds], 1).astype(np.float32)
