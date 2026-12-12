@@ -4,6 +4,14 @@ Domain-specific image encoders for **flat-lay clothing**, trained with **structu
 
 Weights: **https://huggingface.co/radagon213/flatlay-brand-encoder**
 
+## Pricing brands nobody has price data for (fallback for the price predictor)
+
+For a named brand that is in neither the price predictor's 1,977 brand families nor the other-shop catalogs (4.0% of its
+unseen-brand items), find the most similar known brands with the photo + brand-name vector and use their typical price.
+Held out by brand: typical miss 55.9% -> **49.8%** over 642 such brands (-6.1 points, 95% CI -10.0 to -1.7); 49.6% -> 35.1%
+on the 10 brands the encoder never saw. Details, every variant and the protocol: `results/fallback_unseen_brands.md`
+(`analysis/fallback4.py`, `analysis/fallback_figure.py`).
+
 ## Newest (Dec 2026): item encoder and brand matching, `hf/flatlay_matcher.py`
 
 Usage, step by step, is on the model card: https://huggingface.co/radagon213/flatlay-brand-encoder
